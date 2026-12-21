@@ -1,10 +1,16 @@
-# NordShield Browser 1.3.4 — Windows i Android
+# NordShield Browser — Android 1.3.5 / Windows 1.3.4
 
-**Wersja główna: 1.3.4** · [Wydania GitHub](https://github.com/TomPoland2026/NordShield/releases) · [Informacje o wydaniu](RELEASE_NOTES.md)
+**Kod główny: Android 1.3.5 · Windows 1.3.4** · [Wydania GitHub](https://github.com/TomPoland2026/NordShield/releases) · [Informacje o wydaniu](RELEASE_NOTES.md)
 
-Gałąź `main` jest głównym kanałem projektu. Pakiet Android CI debug, jeżeli dostępny, ma osobny podpis i nie nadaje się do aktualizacji instalacji podpisanej wcześniejszym kluczem. 
+Gałąź `main` jest głównym kanałem projektu. Ostatnie opublikowane wydanie Windows: [v1.3.4](https://github.com/TomPoland2026/NordShield/releases/tag/v1.3.4). Pakiet Android CI debug, jeżeli dostępny, ma osobny podpis i nie nadaje się do aktualizacji instalacji podpisanej wcześniejszym kluczem. 
 
 Polskojęzyczny prototyp przeglądarki internetowej z filtrem domen reklamowych i trackerów, wsparciem własnego proxy, szyfrowanego DNS oraz WireGuard. Nie jest usługą VPN, pośrednikiem proxy ani produktem anonimowości. Nie wysyła własnej telemetrii. Domyślne opcje aktualizacji listy i SponsorBlock łączą się z odpowiednimi wbudowanymi usługami HTTPS; można je wyłączyć. Strony, dostawca DNS, proxy oraz VPN mogą rejestrować ruch zgodnie z ich zasadami.
+
+## Poprawka 1.3.5 — pełny ekran Android
+- Natywne żądania pełnego ekranu obsługiwane również w jednorazowo otwartym oknie odtwarzacza, z osadzeniem widoku w jego własnym oknie.
+- Przycisk ⛶ w głównej przeglądarce i dodatkowym oknie: ukrywa paski przeglądarki i systemu, przełącza na orientację poziomą (jeśli system pozwala). Dopasowuje widoczne wideo HTML5 albo pojedynczą dominującą ramkę odtwarzacza. Nie wymusza uprawnień fullscreen w witrynach ani nie zmienia filtrów reklam.
+- Wstecz lub przycisk wyjścia przywraca układ, orientację i style strony. Gdy odtwarzacz nie pozwala na dopasowanie, pozostaje możliwość powiększenia całej strony.
+- Windows 1.3.4 pozostaje bez zmian. Testy kompilacji nie zastępują prób na fizycznym telefonie.
 
 ## Poprawki 1.3.4 — uniwersalne ustawienia okien i zgodności
 - Oddzielna sekcja **Wyskakujące okna i zgodność witryn**. Blokada globalna, jednorazowe zezwolenie przez 20 s na dowolnej witrynie HTTPS, ostatni zablokowany link, diagnostyka.
@@ -86,6 +92,7 @@ Jeśli aktualizujesz wariant ze wstępnie zapisanym profilem NextDNS, wpisz raz 
 7. Zmiana proxy dotyczy tylko WebView i wymaga obsługi PROXY_OVERRIDE w silniku. Sprawdź połączenie po odświeżeniu. Nie ustawiaj niezaufanych proxy.
 
 ## Testy i ograniczenia
+- Test powiększania Android (5 symulacji DOM): `node --test android/tests/android-fullscreen.test.js`. Lokalny APK 1.3.5 skompilowano i zweryfikowano podpis zgodny z poprzednim lokalnym APK.
 - Testy jednostkowe logiki domen, aktualizacji list, URL, konfiguracji proxy i symulacji odtwarzacza/SponsorBlock Windows (43 testy): `cd windows && npm test`.
 - Blokada domen nie jest pełnym silnikiem filtrów EasyList/uBlock. Filtry YouTube ukrywają wybrane elementy reklamowe oraz próbują pomijać lub przyspieszać oznaczone reklamy. Nie gwarantują blokowania wszystkich reklam YouTube/streamów. Android WebView nie przekazuje wszystkich żądań (np. części przekierowań, service workerów); blokada nie jest systemowa. Licznik dotyczy tylko żądań zablokowanych lokalnie, nie DNS.
 - W wersji 1.3.4 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
