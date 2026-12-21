@@ -1,5 +1,9 @@
 # NordShield Browser 1.3.4 — Windows i Android
 
+**Wersja główna: 1.3.4** · [Wydania GitHub](https://github.com/TomPoland2026/NordShield/releases) · [Informacje o wydaniu](RELEASE_NOTES.md)
+
+Gałąź `main` jest głównym kanałem projektu. Pakiet Android CI debug, jeżeli dostępny, ma osobny podpis i nie nadaje się do aktualizacji instalacji podpisanej wcześniejszym kluczem. 
+
 Polskojęzyczny prototyp przeglądarki internetowej z filtrem domen reklamowych i trackerów, wsparciem własnego proxy, szyfrowanego DNS oraz WireGuard. Nie jest usługą VPN, pośrednikiem proxy ani produktem anonimowości. Nie wysyła własnej telemetrii. Domyślne opcje aktualizacji listy i SponsorBlock łączą się z odpowiednimi wbudowanymi usługami HTTPS; można je wyłączyć. Strony, dostawca DNS, proxy oraz VPN mogą rejestrować ruch zgodnie z ich zasadami.
 
 ## Poprawki 1.3.4 — uniwersalne ustawienia okien i zgodności
@@ -38,7 +42,7 @@ Polskojęzyczny prototyp przeglądarki internetowej z filtrem domen reklamowych 
 
 ## Publiczna wersja kodu
 - Własny identyfikator NextDNS wpisuje się lokalnie w ustawieniach, bez profilu domyślnego zaszytego w kodzie. AdGuard jest nadal gotowy do użycia.
-- To repozytorium zawiera kod źródłowy, nie gotowe pliki instalacyjne. Z publicznego kodu można zbudować aplikacje według instrukcji poniżej. Androidowy build debug ma lokalny klucz debug; nie jest to podpis wcześniejszego APK. Wersje o różnym podpisie nie mogą zostać zainstalowane jako aktualizacja bez migracji.
+- To repozytorium zawiera kod źródłowy; publikowane pliki instalacyjne, jeżeli kompilacja CI się powiodła, znajdują się w sekcji Releases. Z publicznego kodu można zbudować aplikacje według instrukcji poniżej. Androidowy build debug ma lokalny klucz debug; nie jest to podpis wcześniejszego APK. Wersje o różnym podpisie nie mogą zostać zainstalowane jako aktualizacja bez migracji.
 - Kod projektu jest publicznie dostępny, ale nie nadano mu osobnej licencji open source. Licencje komponentów zewnętrznych opisano w THIRD_PARTY.md.
 
 ## Nowości w wersji 1.2
@@ -82,7 +86,7 @@ Jeśli aktualizujesz wariant ze wstępnie zapisanym profilem NextDNS, wpisz raz 
 7. Zmiana proxy dotyczy tylko WebView i wymaga obsługi PROXY_OVERRIDE w silniku. Sprawdź połączenie po odświeżeniu. Nie ustawiaj niezaufanych proxy.
 
 ## Testy i ograniczenia
-- Testy jednostkowe logiki domen, aktualizacji list, URL, konfiguracji proxy i symulacji odtwarzacza/SponsorBlock Windows (30 testów): `cd windows && npm test`.
+- Testy jednostkowe logiki domen, aktualizacji list, URL, konfiguracji proxy i symulacji odtwarzacza/SponsorBlock Windows (43 testy): `cd windows && npm test`.
 - Blokada domen nie jest pełnym silnikiem filtrów EasyList/uBlock. Filtry YouTube ukrywają wybrane elementy reklamowe oraz próbują pomijać lub przyspieszać oznaczone reklamy. Nie gwarantują blokowania wszystkich reklam YouTube/streamów. Android WebView nie przekazuje wszystkich żądań (np. części przekierowań, service workerów); blokada nie jest systemowa. Licznik dotyczy tylko żądań zablokowanych lokalnie, nie DNS.
 - W wersji 1.3.4 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
 - Nie wykonano testów działania na fizycznym Windows/Android, rzeczywistego odtwarzania YouTube ani z własnym serwerem WireGuard. Sprawdzono rzeczywistą odpowiedź API SponsorBlock dla testowego publicznego wideo i pobrano listę StevenBlack, a logikę odtwarzacza przetestowano na symulatorze DOM. APK skompilowano i weryfikowano podpis; pakiet Windows oparty na pobranym Electron v45.8.2 (weryfikacja sumy SHA-256 wydawcy). Przed użyciem na ważnym połączeniu przetestuj proxy, DNS oraz VPN osobno i razem. Sprawdź publiczne IP, DNS, IPv6 i WebRTC; upewnij się, co dzieje się po rozłączeniu tunelu.
