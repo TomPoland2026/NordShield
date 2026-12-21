@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'pl.nordshield.browser'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'pl.nordshield.browser'
+  minSdk 30
+  targetSdk 34
+  versionCode 3
+  versionName '1.2'
+ }
+ compileOptions {
+  sourceCompatibility JavaVersion.VERSION_17
+  targetCompatibility JavaVersion.VERSION_17
+  coreLibraryDesugaringEnabled true
+ }
+}
+dependencies {
+ implementation 'androidx.webkit:webkit:1.12.1'
+ implementation 'com.wireguard.android:tunnel:1.0.20260102'
+ coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+}
