@@ -1,6 +1,13 @@
-# NordShield Browser 1.3 — Windows i Android
+# NordShield Browser 1.3.1 — Windows i Android
 
 Polskojęzyczny prototyp przeglądarki internetowej z filtrem domen reklamowych i trackerów, wsparciem własnego proxy, szyfrowanego DNS oraz WireGuard. Nie jest usługą VPN, pośrednikiem proxy ani produktem anonimowości. Nie wysyła własnej telemetrii. Domyślne opcje aktualizacji listy i SponsorBlock łączą się z odpowiednimi wbudowanymi usługami HTTPS; można je wyłączyć. Strony, dostawca DNS, proxy oraz VPN mogą rejestrować ruch zgodnie z ich zasadami.
+
+## Poprawki 1.3.1
+- **Windows:** dotychczasowe ogólne odrzucanie uprawnień obejmowało również `fullscreen`. Zezwolenie dotyczy teraz wyłącznie standardowego żądania pełnego ekranu z aktywnej karty HTTP(S); nadal odrzucamy samoczynny pełny ekran, kamerę, mikrofon, przechwytywanie ekranu oraz pozostałe uprawnienia. Nowy przycisk **⛶** i skrót **F11** przełączają natywny pełny ekran okna, rozszerzają WebContentsView do całego obszaru klienta i próbują uruchomić natywny pełny ekran wideo. Jeśli API strony odmówi, zastosowane jest powiększenie CSS w pełnoekranowym oknie. Esc lub F11 przywraca zwykły widok. W układach z niestandardowym osadzonym odtwarzaczem przycisk może powiększyć samą stronę, nie film.
+- **Android — poprawione tło:** po uruchomieniu filmu/muzyki wybierz Media → Włącz odtwarzanie w tle. Poczekaj na komunikat **Tło aktywne** i powiadomienie systemowe; dopiero potem naciśnij Home telefonu lub zablokuj ekran. Użytkownik może zawsze wstrzymać lub zakończyć odtwarzanie w powiadomieniu. Domyślnie tryb tła jest wyłączony. Własny WebView odracza callback ukrycia okna/rodzica tylko podczas jawnie włączonej sesji; po wyłączeniu, zmianie strony, zamknięciu lub jawnie ukrytym widoku przywraca zwykły cykl życia. Nie zastępuje API widoczności witryny skryptem i nie przenosi strumienia poza sesję przeglądarki. Usługa foreground potwierdza rozpoczęcie działania i w trakcie potwierdzonego odtwarzania może utrzymywać procesor aktywny przy wygaszonym ekranie (PARTIAL_WAKE_LOCK z limitem 2 minut odnawianym przy postępie odtwarzania). Pauza, zatrzymanie i koniec usługi zwalniają blokadę. Może zwiększyć zużycie baterii w czasie słuchania.
+- **Miniokno Android:** Media → Miniokno systemowe (obraz w obrazie) wyświetla aktywny film nad innymi aplikacjami, jeśli telefon obsługuje PiP i udzielono zgody systemowej. To niezależna opcja zapasowa; miniokno nie gwarantuje dźwięku po zablokowaniu ekranu.
+- WebView, reguły poszczególnych serwisów i zarządzanie energią mogą nadal ograniczać odtwarzanie; aplikacja nie obchodzi DRM ani nie pobiera nieautoryzowanego strumienia. Jeżeli nadal zatrzymuje się po Home/lock, sprawdź stan powiadomienia i opcjonalnie ustaw Bateria → NordShield → Bez ograniczeń (nazwa zależy od telefonu). Przydatna będzie informacja, czy powiadomienie pozostaje aktywne i jaka jest wersja Android/System WebView. Brak testu na fizycznym Windows/Android lub emulatorze — zweryfikowano kompilację i logikę.
+- Testy: **37 testów Node** oraz **16 kombinacji reguły odraczania widoczności Androida**. Android versionCode 5 i versionName 1.3.1. Klucz testowy poprzedniego prywatnego APK pozostał ten sam.
 
 ## Nowości w wersji 1.3 — film i muzyka
 - **Media** na pasku przeglądarki: otwórz film albo muzykę i naciśnij przycisk. Uniwersalny panel działa ze standardowymi elementami HTML5 video/audio na bieżącej stronie, również na YouTube. Rozpoznaje aktualnie odtwarzany element, nie otwiera drugiej kopii strumienia, nie uruchamia samoczynnie audio. Zawiera odtwarzanie/pauzę, przewijanie ±10 s i suwak pozycji (dla mediów ze znanym czasem).
@@ -60,7 +67,7 @@ Jeśli aktualizujesz wariant ze wstępnie zapisanym profilem NextDNS, wpisz raz 
 ## Testy i ograniczenia
 - Testy jednostkowe logiki domen, aktualizacji list, URL, konfiguracji proxy i symulacji odtwarzacza/SponsorBlock Windows (30 testów): `cd windows && npm test`.
 - Blokada domen nie jest pełnym silnikiem filtrów EasyList/uBlock. Filtry YouTube ukrywają wybrane elementy reklamowe oraz próbują pomijać lub przyspieszać oznaczone reklamy. Nie gwarantują blokowania wszystkich reklam YouTube/streamów. Android WebView nie przekazuje wszystkich żądań (np. części przekierowań, service workerów); blokada nie jest systemowa. Licznik dotyczy tylko żądań zablokowanych lokalnie, nie DNS.
-- W wersji 1.3 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
+- W wersji 1.3.1 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
 - Nie wykonano testów działania na fizycznym Windows/Android, rzeczywistego odtwarzania YouTube ani z własnym serwerem WireGuard. Sprawdzono rzeczywistą odpowiedź API SponsorBlock dla testowego publicznego wideo i pobrano listę StevenBlack, a logikę odtwarzacza przetestowano na symulatorze DOM. APK skompilowano i weryfikowano podpis; pakiet Windows oparty na pobranym Electron v45.8.2 (weryfikacja sumy SHA-256 wydawcy). Przed użyciem na ważnym połączeniu przetestuj proxy, DNS oraz VPN osobno i razem. Sprawdź publiczne IP, DNS, IPv6 i WebRTC; upewnij się, co dzieje się po rozłączeniu tunelu.
 - NextDNS: https://test.nextdns.io/ (na urządzeniu; sprawdza aktualny DNS, a nie bezpieczeństwo całej aplikacji). | AdGuard: https://adguard-dns.io/pl/public-dns.html.
 
@@ -73,6 +80,8 @@ Jeśli aktualizujesz wariant ze wstępnie zapisanym profilem NextDNS, wpisz raz 
 - https://www.electronjs.org/docs/latest/api/app#appconfigurehostresolveroptions
 - https://www.electronjs.org/docs/latest/api/session
 - https://www.electronjs.org/docs/latest/api/web-contents
+- https://developer.android.com/develop/ui/views/picture-in-picture
+- https://developer.android.com/develop/background-work/background-tasks/awake/wakelock/set
 - https://developer.android.com/reference/android/webkit/WebChromeClient
 - https://developer.android.com/develop/background-work/services/fgs/service-types
 - https://developer.android.com/reference/androidx/webkit/ProxyController

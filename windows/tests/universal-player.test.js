@@ -50,3 +50,21 @@ test('Nieotwarty odtwarzacz i nieprawidłowy protokół nie startują panelu',()
 test('Po usunięciu filmu z DOM przywraca style i nie obsługuje starego elementu',()=>{
  const f=fixture([{playing:true},{tag:'audio'}]);f.api.open();f.click('Powiększ');f.media[0].isConnected=false;f.tick();assert.equal(f.media[0].style.getPropertyValue('position'),'');assert.equal(f.api.snapshot().video,false);f.api.close();
 });
+test('Przycisk F11 ma rezerwowy tryb powiększenia, gdy API fullscreen jest odrzucone',async()=>{
+ const f=fixture([{playing:true}]);const v=f.media[0];v.requestFullscreen=async()=>{throw Error('rejected');};
+ assert.equal(await f.api.fullscreenFromToolbar(),'fallback');
+ assert.equal(v.style.getPropertyValue('width'),'100vw');assert.equal(v.controls,false);
+ f.api.theaterOnly(false);assert.equal(v.style.getPropertyValue('width'),'');assert.equal(f.body.children.length,0);
+});
+test('Aktywacja tła wybiera aktualnie grający element zamiast wcześniej wybranego',()=>{
+ const f=fixture([{tag:'video',playing:true},{tag:'audio'}]);
+ f.api.open();f.media[0].pause();f.media[1].play();
+ assert.equal(f.api.armBackground().video,false);assert.equal(f.api.armBackground().playing,true);
+ f.media[1].pause();f.media[0].play();assert.equal(f.api.backgroundSnapshot().video,true);
+ f.api.close();
+});
+test('Miniokno nie wymaga istnienia panelu i przywraca styl',()=>{
+ const f=fixture([{playing:true}]);const v=f.media[0];
+ assert.equal(f.api.theaterOnly(true),true);assert.equal(v.style.getPropertyValue('height'),'100vh');
+ f.api.theaterOnly(false);assert.equal(v.style.getPropertyValue('height'),'');assert.equal(f.body.children.length,0);
+});

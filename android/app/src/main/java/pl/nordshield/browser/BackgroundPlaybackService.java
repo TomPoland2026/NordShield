@@ -17,7 +17,19 @@ public final class BackgroundPlaybackService extends Service {
  private static WeakReference<BackgroundPlaybackService> instance=new WeakReference<>(null);
  private MediaSession session;
  private boolean promoted=false, playing=true;
- private long pausedAt=0;
+ private long pausedAt=0,lastWakeRenewal=0,lastPosition=-1;
+ private PowerManager.WakeLock playbackWake;
+ private void acquireOrRenewWake(){
+  if(playbackWake==null)return;
+  long now=SystemClock.elapsedRealtime();
+  if(!playbackWake.isHeld()||now-lastWakeRenewal>30000){
+   playbackWake.acquire(120000L);lastWakeRenewal=now;
+  }
+ }
+ private void releaseWake(){
+  if(playbackWake!=null&&playbackWake.isHeld())playbackWake.release();
+  lastWakeRenewal=0;
+ }
  static void attach(MainActivity a){owner=new WeakReference<>(a);}
  static void detach(MainActivity a){if(owner.get()==a)owner.clear();}
  static void report(boolean playing,long position){BackgroundPlaybackService svc=instance.get();if(svc!=null&&svc.promoted)svc.update(playing,position);}
@@ -26,6 +38,8 @@ public final class BackgroundPlaybackService extends Service {
   super.onCreate();instance=new WeakReference<>(this);
   NotificationManager nm=getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Odtwarzanie NordShield",NotificationManager.IMPORTANCE_LOW));
+  PowerManager power=getSystemService(PowerManager.class);
+  if(power!=null){playbackWake=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"NordShield:ActiveMedia");playbackWake.setReferenceCounted(false);}
   session=new MediaSession(this,"NordShieldPlayback");
   session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,"Multimedia NordShield").build());
   session.setCallback(new MediaSession.Callback(){
@@ -58,7 +72,9 @@ public final class BackgroundPlaybackService extends Service {
  private void update(boolean p,long position){
   boolean changed=p!=playing;
   playing=p;
-  if(p)pausedAt=0;else if(pausedAt==0)pausedAt=SystemClock.elapsedRealtime();
+  if(p){pausedAt=0;if(position>lastPosition)acquireOrRenewWake();}
+  else {releaseWake();if(pausedAt==0)pausedAt=SystemClock.elapsedRealtime();}
+  lastPosition=position;
   playbackState(p,position);
   if(changed)getSystemService(NotificationManager.class).notify(NOTICE,notice());
   if(!p&&pausedAt!=0&&SystemClock.elapsedRealtime()-pausedAt>10*60*1000L)dispatch(STOP);
@@ -67,8 +83,8 @@ public final class BackgroundPlaybackService extends Service {
   MainActivity a=owner.get();
   if(a==null||a.isFinishing()||a.isDestroyed()){stopSelf();return;}
   if(STOP.equals(action)){a.endBackground(true);stopSelf();}
-  else if(PAUSE.equals(action))a.playerCommand("pause");
-  else if(PLAY.equals(action))a.playerCommand("play");
+  else if(PAUSE.equals(action)){releaseWake();a.playerCommand("pause");}
+  else if(PLAY.equals(action)){acquireOrRenewWake();a.playerCommand("play");}
  }
  @Override public int onStartCommand(Intent intent,int flags,int startId){
   String action=intent==null?null:intent.getAction();
@@ -77,7 +93,7 @@ public final class BackgroundPlaybackService extends Service {
    if(a==null||a.isDestroyed()||!a.backgroundArmed){stopSelf();return START_NOT_STICKY;}
    try{
     playing=true;session.setActive(true);playbackState(true,0);
-    startForeground(NOTICE,notice(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);promoted=true;
+    startForeground(NOTICE,notice(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);promoted=true;acquireOrRenewWake();a.playbackServiceReady();
    }catch(RuntimeException e){a.endBackground(true);stopSelf();}
   }else if(promoted&&(PLAY.equals(action)||PAUSE.equals(action)||STOP.equals(action)))dispatch(action);
   else stopSelf();
@@ -85,7 +101,7 @@ public final class BackgroundPlaybackService extends Service {
  }
  @Override public void onTaskRemoved(Intent rootIntent){dispatch(STOP);super.onTaskRemoved(rootIntent);}
  @Override public void onDestroy(){
-  instance.clear();
+  instance.clear();releaseWake();
   if(session!=null){session.setActive(false);session.release();}
   if(promoted)stopForeground(STOP_FOREGROUND_REMOVE);
   MainActivity a=owner.get();
