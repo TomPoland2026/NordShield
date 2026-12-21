@@ -1,6 +1,11 @@
-# NordShield Browser 1.3.2 — Windows i Android
+# NordShield Browser 1.3.3 — Windows i Android
 
 Polskojęzyczny prototyp przeglądarki internetowej z filtrem domen reklamowych i trackerów, wsparciem własnego proxy, szyfrowanego DNS oraz WireGuard. Nie jest usługą VPN, pośrednikiem proxy ani produktem anonimowości. Nie wysyła własnej telemetrii. Domyślne opcje aktualizacji listy i SponsorBlock łączą się z odpowiednimi wbudowanymi usługami HTTPS; można je wyłączyć. Strony, dostawca DNS, proxy oraz VPN mogą rejestrować ruch zgodnie z ich zasadami.
+
+## Poprawki 1.3.3 — Play nie reaguje
+- Ochrona → Zgodność odtwarzaczy wideo → Zezwól raz (20 s). Po potwierdzeniu kliknij Play na eKino lub Vider. Pozwala na jedno rzeczywiste nowe okno utworzone przez witrynę (także początkowe about:blank); kolejne pozostają blokowane. Windows pokazuje adres w normalnej karcie; Android w osobnym oknie z etykietą hosta i przyciskiem Zamknij. Android po jawnej zgodzie chwilowo dopuszcza także opóźnione skryptowe otwarcie okna oraz start multimediów, bez zmiany ustawień innych witryn. Okno może pojawić się jeszcze przed kliknięciem Play. Okno może być reklamą; zamknij je, jeśli tak jest.
+- Diagnostyka odtwarzaczy wyświetla domeny blokad, próby nowych okien i błędy sieci bieżącego widoku. Nie zbiera pełnych URL ani nie wysyła raportu do sieci. Zabezpieczenia TLS, Safe Browsing, blokada pobierania i uprawnień, proxy oraz VPN pozostają bez zmian.
+- Nie sprawdzono działania eKino na fizycznych urządzeniach. Android versionCode 7.
 
 ## Poprawki 1.3.2 — zgodność osadzonych odtwarzaczy
 - Domyślnie aktywny profil zgodności wyłącznie na HTTPS dla ekino.ws, vider.info i ich subdomen. Rozszerzona lista hosts nie blokuje tam żądań HTTPS, jeśli domena nie jest na podstawowej ani własnej liście. Na pozostałych stronach wszystkie dotychczasowe filtry działają normalnie.
@@ -73,7 +78,7 @@ Jeśli aktualizujesz wariant ze wstępnie zapisanym profilem NextDNS, wpisz raz 
 ## Testy i ograniczenia
 - Testy jednostkowe logiki domen, aktualizacji list, URL, konfiguracji proxy i symulacji odtwarzacza/SponsorBlock Windows (30 testów): `cd windows && npm test`.
 - Blokada domen nie jest pełnym silnikiem filtrów EasyList/uBlock. Filtry YouTube ukrywają wybrane elementy reklamowe oraz próbują pomijać lub przyspieszać oznaczone reklamy. Nie gwarantują blokowania wszystkich reklam YouTube/streamów. Android WebView nie przekazuje wszystkich żądań (np. części przekierowań, service workerów); blokada nie jest systemowa. Licznik dotyczy tylko żądań zablokowanych lokalnie, nie DNS.
-- W wersji 1.3.2 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
+- W wersji 1.3.3 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
 - Nie wykonano testów działania na fizycznym Windows/Android, rzeczywistego odtwarzania YouTube ani z własnym serwerem WireGuard. Sprawdzono rzeczywistą odpowiedź API SponsorBlock dla testowego publicznego wideo i pobrano listę StevenBlack, a logikę odtwarzacza przetestowano na symulatorze DOM. APK skompilowano i weryfikowano podpis; pakiet Windows oparty na pobranym Electron v45.8.2 (weryfikacja sumy SHA-256 wydawcy). Przed użyciem na ważnym połączeniu przetestuj proxy, DNS oraz VPN osobno i razem. Sprawdź publiczne IP, DNS, IPv6 i WebRTC; upewnij się, co dzieje się po rozłączeniu tunelu.
 - NextDNS: https://test.nextdns.io/ (na urządzeniu; sprawdza aktualny DNS, a nie bezpieczeństwo całej aplikacji). | AdGuard: https://adguard-dns.io/pl/public-dns.html.
 

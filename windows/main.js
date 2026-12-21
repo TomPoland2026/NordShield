@@ -6,6 +6,7 @@ const {youtubeVideoId,isYoutubeHost,isYoutubeAd,SponsorCache}=require('./media')
 const {DislikeCache}=require('./dislikes');
 const {allowFullscreen,getViewBounds}=require('./fullscreen');
 const {DEFAULT_SITES,profileFor,compatibleRequest}=require('./site-compat');
+const {WINDOW_TTL,eligibleUrl,canOpenOnce}=require('./player-window');
 const {parseExtended,downloadHosts,persistHosts,HOUR}=require('./list-updater');
 const mediaScript=fs.readFileSync(path.join(__dirname,'media-player.js'),'utf8');
 const universalScript=fs.readFileSync(path.join(__dirname,'universal-player.js'),'utf8');
@@ -17,7 +18,7 @@ let win, ses, options, file, blocked=0, popupBlocked=0, ytActions=0, sponsorSkip
 const builtin=domainSet(fs.readFileSync(path.join(__dirname,'domains.txt'),'utf8'));
 const defaults={adblock:true,extendedOn:true,autoHosts:true,hostsUpdatedAt:0,ytAds:true,popups:true,sponsorBlock:true,selfpromo:false,dislikes:true,hideShorts:false,hideComments:false,backgroundPlay:true,proxyMode:'system',proxyEndpoint:'',dnsMode:'system',nextDnsId:'',custom:'',exceptions:[],videoSites:[...DEFAULT_SITES],vpnPath:'',bookmarks:[]};
 const okay=u=>{try {const a=new URL(u);return ['http:','https:'].includes(a.protocol)&&!a.username&&!a.password;}catch{return false;}};
-const state=()=>({options:{adblock:options.adblock,extendedOn:options.extendedOn,autoHosts:options.autoHosts,hostsUpdatedAt:options.hostsUpdatedAt,ytAds:options.ytAds,popups:options.popups,sponsorBlock:options.sponsorBlock,selfpromo:options.selfpromo,dislikes:options.dislikes,hideShorts:options.hideShorts,hideComments:options.hideComments,backgroundPlay:options.backgroundPlay,proxyMode:options.proxyMode,proxyEndpoint:options.proxyEndpoint,dnsMode:options.dnsMode,nextDnsId:options.nextDnsId,exceptions:options.exceptions,videoSites:options.videoSites,bookmarks:options.bookmarks,vpnPath:options.vpnPath?path.basename(options.vpnPath):''},hostsBusy,hostsStatus,extendedCount:extended.size,blocked,popupBlocked,ytActions,sponsorSkipped,domainCount:domains.size,panel,active,tabs:tabs.map(t=>({id:t.id,title:t.title,url:t.url,loading:t.loading,audible:t.view?.webContents.isCurrentlyAudible()||false,canBack:t.view?.webContents.navigationHistory.canGoBack()||false,canForward:t.view?.webContents.navigationHistory.canGoForward()||false,blocked:t.blocked,videoProfile:profileFor(t.url,options.videoSites),popupHost:t.popup?.host||''})),proxyBusy});
+const state=()=>({options:{adblock:options.adblock,extendedOn:options.extendedOn,autoHosts:options.autoHosts,hostsUpdatedAt:options.hostsUpdatedAt,ytAds:options.ytAds,popups:options.popups,sponsorBlock:options.sponsorBlock,selfpromo:options.selfpromo,dislikes:options.dislikes,hideShorts:options.hideShorts,hideComments:options.hideComments,backgroundPlay:options.backgroundPlay,proxyMode:options.proxyMode,proxyEndpoint:options.proxyEndpoint,dnsMode:options.dnsMode,nextDnsId:options.nextDnsId,exceptions:options.exceptions,videoSites:options.videoSites,bookmarks:options.bookmarks,vpnPath:options.vpnPath?path.basename(options.vpnPath):''},hostsBusy,hostsStatus,extendedCount:extended.size,blocked,popupBlocked,ytActions,sponsorSkipped,domainCount:domains.size,panel,active,tabs:tabs.map(t=>({id:t.id,title:t.title,url:t.url,loading:t.loading,audible:!!t.view&&!t.view.webContents.isDestroyed()&&t.view.webContents.isCurrentlyAudible(),canBack:!!t.view&&!t.view.webContents.isDestroyed()&&t.view.webContents.navigationHistory.canGoBack(),canForward:!!t.view&&!t.view.webContents.isDestroyed()&&t.view.webContents.navigationHistory.canGoForward(),blocked:t.blocked,videoProfile:profileFor(t.url,options.videoSites),popupHost:t.popup?.host||'',popupArmed:!!t.popupGrant&&Date.now()<t.popupGrant.expires,diagnostics:[...(t.diagnostics||[])],playerPopup:!!t.playerPopup})),proxyBusy});
 function push(){if(win&&!win.isDestroyed())win.webContents.send('state',state());}
 function save(){try{fs.writeFileSync(file,JSON.stringify(options,null,2),{mode:0o600});}catch(e){dialog.showErrorBox('Nie zapisano ustawień',e.message);}}
 function rebuild(){customDomains=domainSet(options.custom);domains=new Set([...builtin,...(options.extendedOn?extended:[]),...customDomains]);}
@@ -70,22 +71,42 @@ async function toggleFullscreen(){
  }catch{}
  layoutFullscreen();
 }
+function recordDiagnostic(t,message){
+ if(!t||!profileFor(t.requestTop||t.url,DEFAULT_SITES))return;
+ const prev=t.diagnostics||[];if(!prev.includes(message))t.diagnostics=[...prev.slice(-29),message]; 
+}
 function current(){return tabs.find(t=>t.id===active);}
 function makeTab(url){leaveMediaFullscreen();const t={id:++seq,title:'Nowa karta',url:'',view:null,loading:false,blocked:0};tabs.push(t);active=t.id;panel='home';if(url)load(t,url);layout();push();return t;}
-function createView(t){
- const view=new WebContentsView({webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,safeDialogs:true,spellcheck:true,backgroundThrottling:!options.backgroundPlay}});
+function createView(t,existing){
+ const view=new WebContentsView({...existing?{webContents:existing}:{},webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,safeDialogs:true,spellcheck:true,backgroundThrottling:!options.backgroundPlay}});
  t.view=view;win.contentView.addChildView(view);const wc=view.webContents;
  wc.on('enter-html-full-screen',()=>{if(!enterNativeFullscreen(t))wc.executeJavaScriptInIsolatedWorld(1002,[{code:'document.fullscreenElement && document.exitFullscreen()'}]).catch(()=>{});});
  wc.on('leave-html-full-screen',()=>{if(fullTab===t.id)leaveMediaFullscreen();});
  wc.on('audio-state-changed',()=>push());
- wc.setWindowOpenHandler(({url})=>{if(options.popups){popupBlocked++;if(t.id===active&&profileFor(wc.getURL(),options.videoSites)&&okay(url)&&url.startsWith('https://'))t.popup={url,host:new URL(url).hostname,from:wc.getURL()};push();return {action:'deny'}}if(okay(url))setImmediate(()=>makeTab(url));return {action:'deny'}});
- wc.on('will-navigate',(e,url)=>{if(!okay(url))e.preventDefault();});
- wc.on('will-redirect',(e,url)=>{if(!okay(url))e.preventDefault();});
+ wc.setWindowOpenHandler(({url})=>{
+  const from=wc.getURL(),isProfile=!!profileFor(from,options.videoSites);
+  if(!t.playerPopup&&canOpenOnce({grant:t.popupGrant,topUrl:from,target:url,sites:options.videoSites,active:t.id===active&&panel==='web'&&!proxyBusy})){
+   t.popupGrant=null;t.popup=null;recordDiagnostic(t,'OKNO: zezwolono jednorazowo');
+   return {action:'allow',overrideBrowserWindowOptions:{webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,safeDialogs:true}},createWindow:(opts)=>{
+    // Adopt the actual renderer-created contents; retain the normal address bar and tab controls.
+    const child={id:++seq,title:'Okno odtwarzacza',url:'about:blank',requestTop:'',view:null,loading:true,blocked:0,playerPopup:true,opener:t.id};
+    tabs.push(child);active=child.id;panel='web';const childWc=createView(child,opts.webContents);layout();push();return childWc;
+   }};
+  }
+  if(options.popups||t.playerPopup){
+   popupBlocked++;recordDiagnostic(t,'OKNO: zablokowano '+(eligibleUrl(url)?(url==='about:blank'?'about:blank':new URL(url).hostname):'niedozwolony adres'));
+   if(t.id===active&&isProfile&&okay(url)&&url.startsWith('https://'))t.popup={url,host:new URL(url).hostname,from};push();return {action:'deny'};
+  }
+  if(okay(url))setImmediate(()=>makeTab(url));return {action:'deny'};
+ });
+ wc.on('will-navigate',(e,url)=>{if(t.playerPopup?!eligibleUrl(url):!okay(url))e.preventDefault();});
+ wc.on('will-redirect',(e,url)=>{if(t.playerPopup?!eligibleUrl(url):!okay(url))e.preventDefault();});
  const upd=()=>{const u=wc.getURL();if(okay(u))t.url=u;push()};
- wc.on('did-start-navigation',(d,url,inPlace,main)=>{if((d?.isMainFrame??main)&&!(d?.isSameDocument??inPlace)){t.requestTop=d?.url||url||'';t.popup=null;}});
+ wc.on('did-start-navigation',(d,url,inPlace,main)=>{if((d?.isMainFrame??main)&&!(d?.isSameDocument??inPlace)){t.requestTop=d?.url||url||'';t.popup=null;t.popupGrant=null;t.diagnostics=[];}});
  wc.on('did-navigate',()=>{t.requestTop=wc.getURL();upd()});wc.on('did-navigate-in-page',upd);wc.on('dom-ready',()=>{syncMedia(t).catch(()=>{})});wc.on('page-title-updated',(_,title)=>{t.title=title.slice(0,200);push()});
  wc.on('did-start-loading',()=>{t.loading=true;push()});wc.on('did-stop-loading',()=>{t.loading=false;t.requestTop=wc.getURL();upd()});
  wc.on('did-fail-load',(_,code,desc,url,main)=>{if(main&&code!==-3){t.loading=false;win.webContents.send('toast','Nie załadowano strony: '+desc);push();}});
+ if(t.playerPopup){wc.on('close',()=>setImmediate(()=>{if(win&&!win.isDestroyed()&&tabs.includes(t))closeTab(t.id)}));wc.on('destroyed',()=>setImmediate(()=>{if(win&&!win.isDestroyed()&&tabs.includes(t))closeTab(t.id)}));}
  wc.on('render-process-gone',()=>{win.webContents.send('toast','Proces karty został zamknięty. Otwórz nową kartę.');});
  wc.on('context-menu',(_,p)=>Menu.buildFromTemplate([{label:'Wstecz',enabled:wc.navigationHistory.canGoBack(),click:()=>wc.navigationHistory.goBack()},{label:'Odśwież',click:()=>wc.reload()},{label:'Kopiuj',role:'copy'},{label:'Wklej',role:'paste'},...(okay(p.linkURL)?[{label:'Otwórz link w nowej karcie',click:()=>makeTab(p.linkURL)}]:[])]).popup({window:win}));
  wc.on('before-input-event',(e,input)=>{if(input.type==='keyDown'&&input.key==='F11'&&!input.isAutoRepeat&&t.id===active){e.preventDefault();toggleFullscreen().catch(()=>{});return;}if(input.type==='keyDown'&&input.key==='Escape'&&fullTab===t.id){e.preventDefault();leaveMediaFullscreen();return;}if(input.type==='keyDown'&&input.control){if(input.key.toLowerCase()==='l'){e.preventDefault();leaveMediaFullscreen();win.webContents.send('focus-url');win.webContents.focus();}if(input.key.toLowerCase()==='t'){e.preventDefault();makeTab();win.webContents.focus();}if(input.key.toLowerCase()==='w'){e.preventDefault();closeTab(t.id);}}});
@@ -129,8 +150,8 @@ async function syncMedia(t){
   }).catch(()=>{});
  }catch{}finally{t.mediaBusy=false;}
 }
-function load(t,input){if(proxyBusy)return;leaveMediaFullscreen();const url=toUrl(input);if(!url||!okay(url)){win.webContents.send('toast','Dozwolone są wyłącznie adresy HTTP/HTTPS.');return;}const wc=t.view?.webContents||createView(t);t.url=url;t.requestTop='';t.popup=null;t.title=new URL(url).hostname;t.blocked=0;panel='web';layout();push();wc.loadURL(url).catch(()=>{});}
-function closeTab(id){if(fullTab===id){fullTab=0;if(win.isFullScreen())win.setFullScreen(false);}const ix=tabs.findIndex(t=>t.id===id);if(ix<0)return;const t=tabs[ix];if(t.view){win.contentView.removeChildView(t.view);t.view.webContents.close();}tabs.splice(ix,1);if(!tabs.length){makeTab();return;}if(active===id){active=tabs[Math.max(0,ix-1)].id;panel=current().view?'web':'home';}layout();push();}
+function load(t,input){if(proxyBusy)return;leaveMediaFullscreen();const url=toUrl(input);if(!url||!okay(url)){win.webContents.send('toast','Dozwolone są wyłącznie adresy HTTP/HTTPS.');return;}const wc=t.view?.webContents||createView(t);t.url=url;t.requestTop='';t.popup=null;t.popupGrant=null;t.diagnostics=[];t.title=new URL(url).hostname;t.blocked=0;panel='web';layout();push();wc.loadURL(url).catch(()=>{});}
+function closeTab(id){for(const child of [...tabs])if(child.opener===id)closeTab(child.id);if(fullTab===id){fullTab=0;if(win.isFullScreen())win.setFullScreen(false);}const ix=tabs.findIndex(t=>t.id===id);if(ix<0)return;const t=tabs[ix];if(t.view){win.contentView.removeChildView(t.view);if(!t.view.webContents.isDestroyed())t.view.webContents.close();}tabs.splice(ix,1);if(!tabs.length){makeTab();return;}if(active===id){active=tabs[Math.max(0,ix-1)].id;panel=current().view?'web':'home';}layout();push();}
 function wireguard(){return path.join(process.env.ProgramFiles||'C:\\Program Files','WireGuard','wireguard.exe');}
 function vpnName(){return options.vpnPath?path.basename(options.vpnPath,'.conf'):'';}
 async function vpnStatus(){if(process.platform!=='win32')return {installed:false,running:false,message:'VPN Windows dostępny w systemie Windows.'};if(!fs.existsSync(wireguard()))return {installed:false,running:false,message:'Zainstaluj oficjalny WireGuard.'};if(!vpnName())return {installed:true,running:false,message:'Importuj konfigurację .conf.'};try{const {stdout}=await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$s=Get-Service -Name ('WireGuardTunnel$'+$env:NS_NAME) -ErrorAction SilentlyContinue; if($s){[int]$s.Status}else{0}"],{env:{...process.env,NS_NAME:vpnName()},windowsHide:true,timeout:10000});const up=stdout.trim()==='4';return {installed:true,running:up,message:up?'Usługa tunelu działa (handshake niezweryfikowany).':'Tunel nieaktywny.'};}catch{return {installed:true,running:null,message:'Nie udało się odczytać stanu usługi.'};}}
@@ -146,14 +167,16 @@ async function applyProxy(mode,endpoint){const cfg=proxyConfig(mode,endpoint);pr
 app.whenReady().then(async()=>{
  file=path.join(app.getPath('userData'),'settings.json');hostsFile=path.join(app.getPath('userData'),'hosts-auto.txt');try{options={...defaults,...JSON.parse(fs.readFileSync(file,'utf8'))};}catch{options={...defaults}};options.videoSites=Array.isArray(options.videoSites)?DEFAULT_SITES.filter(x=>options.videoSites.includes(x)):[...DEFAULT_SITES];loadExtended();rebuild();
  try{configureDns(options.dnsMode,options.nextDnsId)}catch{options.dnsMode='system';configureDns('system');}ses=session.fromPartition('persist:nordshield');sponsorCache=new SponsorCache((u,o)=>ses.fetch(u,o));dislikeCache=new DislikeCache((u,o)=>ses.fetch(u,o));ses.setPermissionRequestHandler((wc,p,cb,details)=>cb(fullscreenPermission(wc,p,details?.requestingUrl)));ses.setPermissionCheckHandler((wc,p,origin,details)=>fullscreenPermission(wc,p,details?.requestingUrl||origin));
- ses.on('will-download',(e,item)=>{e.preventDefault();win?.webContents.send('toast','Pobieranie plików wyłączone w wersji 1.3.2.');});
+ ses.on('will-download',(e,item)=>{e.preventDefault();win?.webContents.send('toast','Pobieranie plików wyłączone w wersji 1.3.3.');});
  ses.webRequest.onBeforeRequest({urls:['*://*/*']},(d,cb)=>{let cancel=false;try{
   const u=new URL(d.url),tab=tabs.find(t=>t.view?.webContents.id===d.webContentsId);
   if(tab&&d.resourceType==='mainFrame'){tab.requestTop=d.url;tab.popup=null;}
   const topUrl=tab?.requestTop||'',top=topUrl?new URL(topUrl).hostname:'';
   const relax=compatibleRequest({topUrl,url:d.url,sites:options.videoSites,base:builtin,custom:customDomains});
-  if(options.adblock&&d.resourceType!=='mainFrame'&&!matches(top,new Set(options.exceptions))&&((matches(u.hostname,domains)&&!relax)||(options.ytAds&&isYoutubeAd(d.url)))){cancel=true;blocked++;if(tab)tab.blocked++;if(blocked%5===1)push();}
+  if(options.adblock&&d.resourceType!=='mainFrame'&&!matches(top,new Set(options.exceptions))&&((matches(u.hostname,domains)&&!relax)||(options.ytAds&&isYoutubeAd(d.url)))){cancel=true;blocked++;if(tab){tab.blocked++;recordDiagnostic(tab,'FILTR: '+u.hostname+' ('+d.resourceType+')');}if(blocked%5===1)push();}
  }catch{}cb({cancel});});
+ ses.webRequest.onCompleted({urls:['*://*/*']},d=>{try{if(d.statusCode<400)return;const t=tabs.find(x=>x.view?.webContents.id===d.webContentsId);recordDiagnostic(t,'HTTP: '+new URL(d.url).hostname+' '+d.statusCode);}catch{}});
+ ses.webRequest.onErrorOccurred({urls:['*://*/*']},d=>{try{if(d.error==='net::ERR_ABORTED'||d.error==='net::ERR_BLOCKED_BY_CLIENT')return;const t=tabs.find(x=>x.view?.webContents.id===d.webContentsId);recordDiagnostic(t,'SIEĆ: '+new URL(d.url).hostname+' '+String(d.error).slice(0,100));}catch{}});
  try{await ses.setProxy(proxyConfig(options.proxyMode,options.proxyEndpoint));}catch{proxyBusy=true;}
  win=new BrowserWindow({width:1320,height:840,minWidth:770,minHeight:520,backgroundColor:'#101720',title:'NordShield Browser',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}});
  win.setMenuBarVisibility(false);win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
@@ -166,21 +189,25 @@ app.whenReady().then(async()=>{
    case 'player':if(!wc||!okay(wc.getURL()))throw Error('Otwórz film lub muzykę.');{panel='web';layout();const result=await wc.executeJavaScriptInIsolatedWorld(1002,[{code:universalScript+'\n;globalThis.__nsPlayer?.open()'}]);if(result==='missing'||!result)win.webContents.send('toast','Nie znaleziono odtwarzacza HTML5 w głównej stronie. Użyj natywnych przycisków filmu lub otwórz go bezpośrednio.');}break;
    case 'background':setBackground(v===true);break;
    case 'fullscreen':await toggleFullscreen();break;
-   case 'new':makeTab();break;
+   case 'new':if(t)t.popupGrant=null;makeTab();break;
    case 'close':closeTab(Number(v));break;
-   case 'switch':if(tabs.some(x=>x.id===v)){leaveMediaFullscreen();active=v;panel=current().view?'web':'home';}break;
+   case 'switch':if(t)t.popupGrant=null;if(tabs.some(x=>x.id===v)){leaveMediaFullscreen();active=v;panel=current().view?'web':'home';}break;
    case 'navigate':load(t,String(v));break;
    case 'back':if(wc?.navigationHistory.canGoBack())wc.navigationHistory.goBack();break;
    case 'forward':if(wc?.navigationHistory.canGoForward())wc.navigationHistory.goForward();break;
    case 'reload':if(wc){if(wc.isLoading())wc.stop();else wc.reload();}break;
-   case 'home':leaveMediaFullscreen();panel='home';break;case 'settings':leaveMediaFullscreen();panel=panel==='settings'?(t?.view?'web':'home'):'settings';break;
+   case 'home':if(t)t.popupGrant=null;leaveMediaFullscreen();panel='home';break;case 'settings':if(t)t.popupGrant=null;leaveMediaFullscreen();panel=panel==='settings'?(t?.view?'web':'home'):'settings';break;
    case 'web':panel=t?.view?'web':'home';break;
    case 'block':options.adblock=!!v;save();wc?.reload();break;
    case 'extended':options.extendedOn=!!v;rebuild();save();updateHosts(false).catch(()=>{});wc?.reload();break;
    case 'autoHosts':options.autoHosts=!!v;save();if(options.autoHosts)updateHosts(false).catch(()=>{});break;
    case 'updateHosts':updateHosts(true).catch(()=>{});break;
    case 'media':if(!v||!['ytAds','popups','sponsorBlock','selfpromo','dislikes','hideShorts','hideComments'].includes(v.key))throw Error('Nieznana opcja');options[v.key]=v.value===true;save();for(const tab of tabs){tab.sbKey='';tab.rydKey='';syncMedia(tab).catch(()=>{});}break;
-   case 'videoSite':{if(!v||!DEFAULT_SITES.includes(v.site))throw Error('Nieznana witryna');options.videoSites=DEFAULT_SITES.filter(site=>site===v.site?v.enabled===true:options.videoSites.includes(site));save();if(t?.url&&profileFor(t.url,[v.site])){t.popup=null;wc?.reload();}break;}
+   case 'armPlayerWindow':{
+    if(!wc||t.playerPopup||!profileFor(wc.getURL(),options.videoSites)||proxyBusy)throw Error('Otwórz witrynę z aktywnym trybem zgodności.');
+    const from=wc.getURL();const answer=await dialog.showMessageBox(win,{type:'warning',title:'Zezwolić na jedno okno?',message:'W ciągu 20 sekund strona będzie mogła otworzyć jedno dodatkowe okno.',detail:'Może to być odtwarzacz lub reklama, nawet przed kliknięciem Play. Po zatwierdzeniu kliknij Play. Następne okna pozostaną zablokowane.',buttons:['Anuluj','Zezwól raz'],defaultId:0,cancelId:0});if(answer.response===1&&!wc.isDestroyed()&&wc.getURL()===from&&t===current()&&!proxyBusy&&profileFor(from,options.videoSites)){t.popupGrant={from,expires:Date.now()+WINDOW_TTL};panel='web';win.webContents.send('toast','Kliknij Play w ciągu 20 sekund.');setTimeout(()=>{if(t.popupGrant?.expires<=Date.now()){t.popupGrant=null;push();}},WINDOW_TTL+100);}break;}
+   case 'playerDiagnostics':{if(!t||!profileFor(t.url,DEFAULT_SITES))throw Error('Otwórz witrynę z trybem zgodności.');await dialog.showMessageBox(win,{type:'info',title:'Diagnostyka odtwarzacza',message:t.diagnostics?.length?t.diagnostics.join('\n'):'Brak zarejestrowanych blokad lub błędów sieci.',detail:'Tylko domeny i typy błędów z aktualnego widoku. DNS: '+options.dnsMode+'. Lokalny wyjątek w sekcji blokad może pomóc odróżnić filtr od problemu strony.',buttons:['OK']});break;}
+   case 'videoSite':{if(!v||!DEFAULT_SITES.includes(v.site))throw Error('Nieznana witryna');options.videoSites=DEFAULT_SITES.filter(site=>site===v.site?v.enabled===true:options.videoSites.includes(site));save();if(t?.url&&profileFor(t.url,[v.site])){t.popup=null;t.popupGrant=null;wc?.reload();}break;}
    case 'openPlayerWindow':{const p=t?.popup;if(!p||!wc||wc.getURL()!==p.from||!profileFor(p.from,options.videoSites)||proxyBusy)throw Error('Brak aktualnego linku.');t.popup=null;const answer=await dialog.showMessageBox(win,{type:'warning',title:'Otworzyć zablokowane okno?',message:'Strona próbowała otworzyć: '+p.host,detail:'To może być film albo reklama. Otwórz tylko jeśli rozpoznajesz adres.',buttons:['Anuluj','Otwórz w nowej karcie'],defaultId:0,cancelId:0});if(answer.response===1&&!wc.isDestroyed()&&wc.getURL()===p.from&&t===current()&&profileFor(p.from,options.videoSites)&&!proxyBusy)makeTab(p.url);break;}
    case 'exception':if(t?.url){const h=new URL(t.url).hostname;options.exceptions=options.exceptions.includes(h)?options.exceptions.filter(x=>x!==h):[...options.exceptions,h];save();wc?.reload();}break;
    case 'proxy':await applyProxy(String(v.mode),String(v.endpoint));break;

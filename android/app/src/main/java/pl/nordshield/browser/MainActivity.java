@@ -39,7 +39,9 @@ public class MainActivity extends Activity {
  String dislikeKey="";long nextDislikeRequest=0;Future<?> dislikeFuture;
  String mediaScript="",mediaDoc="",mediaKey="";int mediaGeneration=0,lastYt=0,lastSponsor=0;long nextMediaRequest=0;boolean mediaPolling=false;Future<?> mediaFuture;
  volatile String currentHost="",requestTop="";
- String popupUrl="",popupFrom="";
+ String popupUrl="",popupFrom="",popupGrantedFrom="";long popupGrantExpires=0;
+ Dialog playerPopupDialog;WebView playerPopupWeb;
+ final ArrayDeque<String> playerDiagnostics=new ArrayDeque<>();
  boolean proxyBusy=true,home=true;
  boolean backgroundArmed=false,backgroundReady=false,backgroundStarting=false,activityVisible=true,playerPolling=false,pipPrepared=false;
  int playerGeneration=0;long playerPollStarted=0,playerMissingSince=0;
@@ -114,23 +116,29 @@ public class MainActivity extends Activity {
   CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){if(proxyBusy||!isWeb(r.getUrl()))return true;if(r.isForMainFrame())prepareSite(r.getUrl().toString());return false;}
-   @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){if(r.isForMainFrame()){requestTop=r.getUrl().toString();return null;}String top=requestTop;boolean relax=SiteCompatibility.compatibleRequest(top,r.getUrl().toString(),videoSites,base,customRules);if(blockOn&&!Filter.matches(Uri.parse(top).getHost(),exceptions)&&((Filter.matches(r.getUrl().getHost(),rules)&&!relax)||(ytAds&&SponsorClient.youtubeAd(r.getUrl())))){blocked.incrementAndGet();return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));}return null;}
+   @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){if(r.isForMainFrame()){requestTop=r.getUrl().toString();return null;}String top=requestTop;boolean relax=SiteCompatibility.compatibleRequest(top,r.getUrl().toString(),videoSites,base,customRules);if(blockOn&&!Filter.matches(Uri.parse(top).getHost(),exceptions)&&((Filter.matches(r.getUrl().getHost(),rules)&&!relax)||(ytAds&&SponsorClient.youtubeAd(r.getUrl())))){blocked.incrementAndGet();logPlayer("FILTR: "+r.getUrl().getHost());return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));}return null;}
    @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap f){invalidateMedia();playerGeneration++;backgroundStarting=false;playerPolling=false;playerMissingSince=0;if(backgroundArmed)endBackground(false);if(fullscreenView!=null)hideFullscreen();prepareSite(url);if(isWeb(Uri.parse(url))){currentHost=Uri.parse(url).getHost();address.setText(url);}updateLabels();}
    @Override public void onPageFinished(WebView w,String url){if(isWeb(Uri.parse(url))){currentHost=Uri.parse(url).getHost();if(!address.hasFocus())address.setText(url);}updateLabels();mediaTick();}
-   @Override public void onReceivedSslError(WebView w,SslErrorHandler h,SslError error){h.cancel();toast("Błąd certyfikatu TLS — połączenie odrzucone.");}
+    @Override public void onReceivedHttpError(WebView w,WebResourceRequest r,WebResourceResponse e){logPlayer("HTTP: "+r.getUrl().getHost()+" "+e.getStatusCode());}
+   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){logPlayer("SIEĆ: "+r.getUrl().getHost()+" kod "+e.getErrorCode());}
+   @Override public void onReceivedSslError(WebView w,SslErrorHandler h,SslError error){h.cancel();logPlayer("TLS: "+Uri.parse(error.getUrl()).getHost());toast("Błąd certyfikatu TLS — połączenie odrzucone.");}
   });
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onShowCustomView(View view,CustomViewCallback callback){showFullscreen(view,callback);}
    @Override public void onHideCustomView(){hideFullscreen();}
    @Override public boolean onCreateWindow(WebView view,boolean isDialog,boolean isUserGesture,Message resultMsg){
-    if(popups||!isUserGesture){popupBlocked.incrementAndGet();if(isUserGesture&&!SiteCompatibility.profileFor(view.getUrl(),videoSites).isEmpty()){WebView.HitTestResult hit=view.getHitTestResult();String target=hit==null?null:hit.getExtra();if(!SiteCompatibility.httpsHost(target).isEmpty()){popupUrl=target;popupFrom=view.getUrl();}}updateLabels();return false;}
+    String from=view.getUrl();
+    if(PlayerWindowPolicy.canOpenOnce(popupGrantedFrom,popupGrantExpires,from,videoSites,activityVisible&&!home&&!proxyBusy&&playerPopupDialog==null,SystemClock.elapsedRealtime())){
+     revokePlayerWindow();logPlayer("OKNO: zezwolono jednorazowo");return showPlayerPopup(resultMsg);
+    }
+    if(popups||!isUserGesture){logPlayer("OKNO: zablokowano");popupBlocked.incrementAndGet();if(isUserGesture&&!SiteCompatibility.profileFor(view.getUrl(),videoSites).isEmpty()){WebView.HitTestResult hit=view.getHitTestResult();String target=hit==null?null:hit.getExtra();if(!SiteCompatibility.httpsHost(target).isEmpty()){popupUrl=target;popupFrom=view.getUrl();}}updateLabels();return false;}
     // Only explicit link clicks can be redirected into this single-tab browser.
     WebView.HitTestResult hit=view.getHitTestResult();String target=hit==null?null:hit.getExtra();
     if(target!=null&&isWeb(Uri.parse(target))&&!proxyBusy){navigate(target);}else{popupBlocked.incrementAndGet();updateLabels();}
     return false;
    }
    @Override public void onPermissionRequest(PermissionRequest r){r.deny();}@Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback c){c.invoke(o,false,false);}@Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> cb,FileChooserParams p){cb.onReceiveValue(null);return true;}});
-  web.setDownloadListener((u,a,c,m,len)->toast("Pobieranie plików wyłączone w wersji 1.3.2"));
+  web.setDownloadListener((u,a,c,m,len)->toast("Pobieranie plików wyłączone w wersji 1.3.3"));
   content.addView(web,new FrameLayout.LayoutParams(-1,-1));web.setVisibility(View.GONE);
  }
  void showFullscreen(View view,WebChromeClient.CustomViewCallback callback){
@@ -257,26 +265,77 @@ public class MainActivity extends Activity {
   tile=card("WIREGUARD VPN");vpnLabel=bold("Skonfiguruj tunel",18,FG);tile.addView(vpnLabel);tile.addView(text("Własny profil .conf • rzeczywisty tunel",12,MUTED));tile.setOnClickListener(v->vpnDialog());homeView.addView(tile,new LinearLayout.LayoutParams(-1,-2));gap(homeView,14);Button b=button("Ustawienia prywatności",this::settings);homeView.addView(b,new LinearLayout.LayoutParams(-1,dp(48)));content.addView(sc,new FrameLayout.LayoutParams(-1,-1));
  }
  LinearLayout card(String label){LinearLayout l=col();l.setBackground(shape(PANEL,STROKE,14));l.setPadding(dp(17),dp(14),dp(17),dp(14));TextView h=bold(label,11,MUTED);h.setLetterSpacing(.09f);l.addView(h);gap(l,8);return l;}
- void updateLabels(){if(counter==null)return;counter.setText(String.valueOf(blocked.get()));footer.setText("◈ "+blocked.get()+" / SB "+sponsorSkipped.get());shield.setText(blockOn?(!home&&!SiteCompatibility.profileFor(requestTop,videoSites).isEmpty()?"◈ Zgodność":"◈ Ochrona"):"◈ Wył.");modeLabel.setText(proxyBusy?"Zmiana ustawień…":proxyMode.equals("proxy")?"Własny proxy":proxyMode.equals("direct")?"Bez proxy":"Systemowy");vpnLabel.setText(vpn.up()?"Tunel aktywny":vpn.hasProfile()?"Tunel nieaktywny":"Skonfiguruj tunel");back.setEnabled(!home&&web.canGoBack());forward.setEnabled(!home&&web.canGoForward());reload.setEnabled(!home&&!proxyBusy);if(mediaButton!=null)mediaButton.setText(backgroundReady?"♫ Tło":backgroundArmed||backgroundStarting?"… Media":"▶ Media");}
+ void updateLabels(){if(counter==null)return;counter.setText(String.valueOf(blocked.get()));footer.setText("◈ "+blocked.get()+" / SB "+sponsorSkipped.get());shield.setText(popupGrantExpires>SystemClock.elapsedRealtime()?"◈ Okno":blockOn?(!home&&!SiteCompatibility.profileFor(requestTop,videoSites).isEmpty()?"◈ Zgodność":"◈ Ochrona"):"◈ Wył.");modeLabel.setText(proxyBusy?"Zmiana ustawień…":proxyMode.equals("proxy")?"Własny proxy":proxyMode.equals("direct")?"Bez proxy":"Systemowy");vpnLabel.setText(vpn.up()?"Tunel aktywny":vpn.hasProfile()?"Tunel nieaktywny":"Skonfiguruj tunel");back.setEnabled(!home&&web.canGoBack());forward.setEnabled(!home&&web.canGoForward());reload.setEnabled(!home&&!proxyBusy);if(mediaButton!=null)mediaButton.setText(backgroundReady?"♫ Tło":backgroundArmed||backgroundStarting?"… Media":"▶ Media");}
  boolean isWeb(Uri u){return u!=null&&("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme()))&&u.getHost()!=null&&u.getUserInfo()==null;}
  void navigate(String raw){if(proxyBusy){toast("Poczekaj na zastosowanie proxy.");return;}String v=raw.trim();if(v.isEmpty()||v.length()>8192)return;Uri parsed=Uri.parse(v);if(!isWeb(parsed)){if(v.matches("(?i)^[a-z][a-z0-9+.-]*:.*")&&!v.matches("^[a-zA-Z0-9.-]+:\\d+(/.*)?$")){toast("Dozwolone są wyłącznie adresy HTTP/HTTPS.");return;}if(!v.matches(".*\\s.*")&&(v.contains(".")||v.startsWith("localhost")))v="https://"+v;else v="https://duckduckgo.com/?q="+Uri.encode(v);parsed=Uri.parse(v);}if(!isWeb(parsed)){toast("Nieprawidłowy adres.");return;}((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();currentHost=parsed.getHost();address.setText(v);showWeb();prepareSite(v);web.loadUrl(v);}
  void showWeb(){home=false;applySiteCookies(requestTop);content.findViewWithTag("home").setVisibility(View.GONE);web.setVisibility(View.VISIBLE);updateLabels();}
- void showHome(){if(backgroundArmed)endBackground(true);home=true;applySiteCookies("");web.setVisibility(View.GONE);content.findViewWithTag("home").setVisibility(View.VISIBLE);updateLabels();}
+ void showHome(){if(backgroundArmed)endBackground(true);home=true;revokePlayerWindow();applySiteCookies("");web.setVisibility(View.GONE);content.findViewWithTag("home").setVisibility(View.VISIBLE);updateLabels();}
  void settings(){
-  String exception= currentHost==null||currentHost.isEmpty()?"Wyjątek (najpierw otwórz stronę)":(exceptions.contains(currentHost)?"Usuń wyjątek: ":"Dodaj wyjątek: ")+currentHost;
-  new AlertDialog.Builder(this).setTitle("Ochrona i połączenie").setItems(new String[]{(blockOn?"Wyłącz":"Włącz")+" blokadę reklam",exception,"Proxy przeglądarki","WireGuard VPN","Importuj listę domen / hosts ("+rules.size()+")","Usuń dodatkową listę","Wyczyść cookies i dane witryn","Informacje","Prywatny DNS — NextDNS / AdGuard","YouTube, wyskakujące okna i SponsorBlock","Blokada reklam i trackerów — aktualizacja listy","Zgodność odtwarzaczy wideo (ekino.ws / vider.info)"},(d,i)->{
+  revokePlayerWindow();String exception= currentHost==null||currentHost.isEmpty()?"Wyjątek (najpierw otwórz stronę)":(exceptions.contains(currentHost)?"Usuń wyjątek: ":"Dodaj wyjątek: ")+currentHost;
+  new AlertDialog.Builder(this).setTitle("Ochrona i połączenie").setItems(new String[]{(blockOn?"Wyłącz":"Włącz")+" blokadę reklam",exception,"Proxy przeglądarki","WireGuard VPN","Importuj listę domen / hosts ("+rules.size()+")","Usuń dodatkową listę","Wyczyść cookies i dane witryn","Informacje","Prywatny DNS — NextDNS / AdGuard","YouTube, wyskakujące okna i SponsorBlock","Blokada reklam i trackerów — aktualizacja listy","Zgodność odtwarzaczy wideo (ekino.ws / vider.info)","Play nie reaguje — zezwól raz na okno","Diagnostyka odtwarzacza"},(d,i)->{
    switch(i){case 0:blockOn=!blockOn;prefs.edit().putBoolean("block",blockOn).apply();if(!home)web.reload();updateLabels();break;
    case 1:if(currentHost!=null&&!currentHost.isEmpty()){Set<String> next=new HashSet<>(exceptions);if(!next.add(currentHost))next.remove(currentHost);exceptions=Collections.unmodifiableSet(next);prefs.edit().putStringSet("exceptions",new HashSet<>(next)).apply();if(!home)web.reload();}break;
    case 2:proxyDialog();break;case 3:vpnDialog();break;case 4:pick(PICK_LIST);break;case 5:new File(getFilesDir(),"custom.txt").delete();loadRules();updateLabels();toast("Przywrócono listę wbudowaną.");break;
    case 6:new AlertDialog.Builder(this).setTitle("Wyczyścić dane?").setMessage("Może wylogować Cię ze stron.").setNegativeButton("Anuluj",null).setPositiveButton("Wyczyść",(a,b)->{web.stopLoading();web.loadUrl("about:blank");web.clearCache(true);web.clearHistory();CookieManager.getInstance().removeAllCookies(null);WebStorage.getInstance().deleteAllData();blocked.set(0);popupBlocked.set(0);ytActions.set(0);sponsorSkipped.set(0);sponsorClient.clear();dislikeClient.clear();invalidateMedia();currentHost="";requestTop="";popupUrl="";popupFrom="";address.setText("");showHome();toast("Zlecono czyszczenie danych witryn.");}).show();break;
-   case 7:new AlertDialog.Builder(this).setTitle("NordShield 1.3.2").setMessage("Blokada łączy domeny i eksperymentalną ochronę YouTube, ale nie usuwa wszystkich reklam. Proxy dotyczy WebView. WireGuard wymaga własnego serwera/profilu. Bez własnego kill switcha; użyj blokady połączeń bez VPN w ustawieniach Androida, jeśli obsłuży ją telefon.").setPositiveButton("OK",null).show();break;case 8:dnsDialog();break;case 9:mediaSettings();break;case 10:hostSettings();break;case 11:videoCompatibilitySettings();break;}
+   case 7:new AlertDialog.Builder(this).setTitle("NordShield 1.3.3").setMessage("Blokada łączy domeny i eksperymentalną ochronę YouTube, ale nie usuwa wszystkich reklam. Proxy dotyczy WebView. WireGuard wymaga własnego serwera/profilu. Bez własnego kill switcha; użyj blokady połączeń bez VPN w ustawieniach Androida, jeśli obsłuży ją telefon.").setPositiveButton("OK",null).show();break;case 8:dnsDialog();break;case 9:mediaSettings();break;case 10:hostSettings();break;case 11:videoCompatibilitySettings();break;case 12:armPlayerWindow();break;case 13:showPlayerDiagnostics();break;}
   }).show();
  }
  void applySiteCookies(String url){
   CookieManager.getInstance().setAcceptThirdPartyCookies(web,!home&&!SiteCompatibility.profileFor(url,videoSites).isEmpty());
  }
+ void logPlayer(String message){
+  if(SiteCompatibility.profileFor(requestTop,SiteCompatibility.DEFAULT_SITES).isEmpty())return;
+  synchronized(playerDiagnostics){if(!playerDiagnostics.contains(message)){while(playerDiagnostics.size()>=30)playerDiagnostics.removeFirst();playerDiagnostics.addLast(message);}}
+ }
+ void showPlayerDiagnostics(){
+  String report;synchronized(playerDiagnostics){report=String.join("\n",playerDiagnostics);}
+  new AlertDialog.Builder(this).setTitle("Diagnostyka odtwarzacza").setMessage((report.isEmpty()?"Brak zarejestrowanych blokad lub błędów sieci.":report)+"\n\nRaport zawiera tylko domeny i typy błędów z aktualnego widoku. Prywatny DNS działa niezależnie w systemie.").setPositiveButton("OK",null).show();
+ }
+ void revokePlayerWindow(){
+  popupGrantedFrom="";popupGrantExpires=0;
+  if(web!=null){web.getSettings().setMediaPlaybackRequiresUserGesture(true);web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);}
+ }
+ void armPlayerWindow(){
+  final String from=web.getUrl();
+  if(home||proxyBusy||SiteCompatibility.profileFor(from,videoSites).isEmpty()){toast("Otwórz witrynę z aktywnym trybem zgodności.");return;}
+  new AlertDialog.Builder(this).setTitle("Zezwolić na jedno okno?")
+   .setMessage("Przez 20 sekund zezwolisz na jedno nowe okno ze skryptu i tymczasowo na opóźniony start odtwarzania. Kliknij Play; okno może również pojawić się wcześniej i być reklamą. Pozostałe okna pozostaną zablokowane.")
+   .setNegativeButton("Anuluj",null).setPositiveButton("Zezwól raz",(d,i)->{
+    if(home||proxyBusy||!from.equals(web.getUrl())||SiteCompatibility.profileFor(from,videoSites).isEmpty())return;
+    popupGrantedFrom=from;popupGrantExpires=SystemClock.elapsedRealtime()+PlayerWindowPolicy.TTL;long expiry=popupGrantExpires;
+    web.getSettings().setMediaPlaybackRequiresUserGesture(false);web.getSettings().setJavaScriptCanOpenWindowsAutomatically(true);updateLabels();toast("Kliknij Play w ciągu 20 sekund.");
+    ui.postDelayed(()->{if(popupGrantExpires==expiry){revokePlayerWindow();updateLabels();}},PlayerWindowPolicy.TTL+50);
+   }).show();
+ }
+ boolean showPlayerPopup(Message resultMsg){
+  if(!(resultMsg.obj instanceof WebView.WebViewTransport)||playerPopupDialog!=null)return false;
+  final WebView child=new WebView(this);playerPopupWeb=child;
+  WebSettings cs=child.getSettings();cs.setJavaScriptEnabled(true);cs.setDomStorageEnabled(true);cs.setAllowFileAccess(false);cs.setAllowContentAccess(false);cs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);cs.setMediaPlaybackRequiresUserGesture(true);cs.setSupportMultipleWindows(true);cs.setJavaScriptCanOpenWindowsAutomatically(false);if(Build.VERSION.SDK_INT>=26)cs.setSafeBrowsingEnabled(true);
+  CookieManager.getInstance().setAcceptThirdPartyCookies(child,false);
+  final Dialog popup=new Dialog(this);playerPopupDialog=popup;
+  LinearLayout box=col();box.setBackgroundColor(BG);
+  TextView label=text("Nowe okno • oczekiwanie na adres",13,FG);label.setPadding(dp(12),dp(8),dp(12),dp(8));label.setSingleLine(false);
+  LinearLayout top=row();top.addView(label,new LinearLayout.LayoutParams(0,-2,1));addButton(top,button("Zamknij",popup::dismiss));box.addView(top,new LinearLayout.LayoutParams(-1,-2));box.addView(child,new LinearLayout.LayoutParams(-1,0,1));
+  child.setWebViewClient(new WebViewClient(){
+   @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return proxyBusy||!PlayerWindowPolicy.eligibleUrl(r.getUrl().toString());}
+   @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){if(!r.isForMainFrame()&&blockOn&&(Filter.matches(r.getUrl().getHost(),rules)||(ytAds&&SponsorClient.youtubeAd(r.getUrl())))){blocked.incrementAndGet();return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));}return null;}
+   @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap f){if(!PlayerWindowPolicy.eligibleUrl(url)){w.stopLoading();popup.dismiss();return;}label.setText("Nowe okno • "+("about:blank".equals(url)?"pusta strona":SiteCompatibility.httpsHost(url)));}
+   @Override public void onReceivedSslError(WebView w,SslErrorHandler handler,SslError error){handler.cancel();toast("Błąd TLS w dodatkowym oknie.");}
+  });
+  child.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,Message m){popupBlocked.incrementAndGet();return false;}
+   @Override public void onCloseWindow(WebView v){popup.dismiss();}
+   @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
+   @Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback c){c.invoke(o,false,false);}
+   @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> cb,FileChooserParams p){cb.onReceiveValue(null);return true;}
+  });
+  child.setDownloadListener((u,a,c,m,len)->toast("Pobieranie plików wyłączone."));
+  popup.setOnDismissListener(d->{playerPopupDialog=null;playerPopupWeb=null;box.removeView(child);child.stopLoading();child.destroy();updateLabels();});
+  popup.setContentView(box);popup.setCancelable(true);popup.show();if(popup.getWindow()!=null)popup.getWindow().setLayout(-1,-1);
+  ((WebView.WebViewTransport)resultMsg.obj).setWebView(child);resultMsg.sendToTarget();updateLabels();return true;
+ }
  void prepareSite(String url){
-  requestTop=url==null?"":url;popupUrl="";popupFrom="";applySiteCookies(requestTop);
+  requestTop=url==null?"":url;popupUrl="";popupFrom="";revokePlayerWindow();synchronized(playerDiagnostics){playerDiagnostics.clear();}applySiteCookies(requestTop);
  }
  void videoCompatibilitySettings(){
   String[] sites={"ekino.ws","vider.info"};
@@ -287,7 +346,7 @@ public class MainActivity extends Activity {
   new AlertDialog.Builder(this).setTitle("Zgodność odtwarzaczy wideo").setView(body)
    .setNeutralButton("Zablokowany link",(d,i)->openBlockedPlayerLink())
    .setNegativeButton("Anuluj",null)
-   .setPositiveButton("Zapisz",(d,i)->{Set<String> next=new HashSet<>();for(int j=0;j<sites.length;j++)if(enabled[j].isChecked())next.add(sites[j]);videoSites=Collections.unmodifiableSet(next);prefs.edit().putStringSet("videoSites",new HashSet<>(next)).apply();applySiteCookies(requestTop);popupUrl="";popupFrom="";if(!home&&!proxyBusy&&!SiteCompatibility.profileFor(requestTop,SiteCompatibility.DEFAULT_SITES).isEmpty())web.reload();updateLabels();toast("Zapisano zgodność odtwarzaczy.");})
+   .setPositiveButton("Zapisz",(d,i)->{Set<String> next=new HashSet<>();for(int j=0;j<sites.length;j++)if(enabled[j].isChecked())next.add(sites[j]);videoSites=Collections.unmodifiableSet(next);revokePlayerWindow();prefs.edit().putStringSet("videoSites",new HashSet<>(next)).apply();applySiteCookies(requestTop);popupUrl="";popupFrom="";if(!home&&!proxyBusy&&!SiteCompatibility.profileFor(requestTop,SiteCompatibility.DEFAULT_SITES).isEmpty())web.reload();updateLabels();toast("Zapisano zgodność odtwarzaczy.");})
    .show();
  }
  void openBlockedPlayerLink(){
@@ -395,6 +454,6 @@ public class MainActivity extends Activity {
  }
  @Override public void onBackPressed(){if(fullscreenView!=null){hideFullscreen();return;}if(!home&&web.canGoBack())web.goBack();else if(!home)showHome();else if(backgroundArmed)moveTaskToBack(true);else super.onBackPressed();}
  @Override protected void onResume(){super.onResume();activityVisible=true;}
- @Override protected void onStop(){activityVisible=false;if(!backgroundArmed&&!isInPictureInPictureMode())playerCommand("pause");super.onStop();}
- @Override protected void onDestroy(){if(fullscreenView!=null)hideFullscreen();endBackground(true);BackgroundPlaybackService.detach(this);ui.removeCallbacks(stats);invalidateMedia();mediaWorker.shutdownNow();dislikeWorker.shutdownNow();stopHostRequest();hostWorker.shutdownNow();if(web!=null){web.setRetainPlayback(false);web.stopLoading();web.destroy();}super.onDestroy();}
+ @Override protected void onStop(){activityVisible=false;revokePlayerWindow();if(playerPopupDialog!=null)playerPopupDialog.dismiss();if(!backgroundArmed&&!isInPictureInPictureMode())playerCommand("pause");super.onStop();}
+ @Override protected void onDestroy(){revokePlayerWindow();if(playerPopupDialog!=null)playerPopupDialog.dismiss();if(fullscreenView!=null)hideFullscreen();endBackground(true);BackgroundPlaybackService.detach(this);ui.removeCallbacks(stats);invalidateMedia();mediaWorker.shutdownNow();dislikeWorker.shutdownNow();stopHostRequest();hostWorker.shutdownNow();if(web!=null){web.setRetainPlayback(false);web.stopLoading();web.destroy();}super.onDestroy();}
 }
