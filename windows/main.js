@@ -6,15 +6,16 @@ const {youtubeVideoId,isYoutubeHost,isYoutubeAd,SponsorCache}=require('./media')
 const {DislikeCache}=require('./dislikes');
 const {parseExtended,downloadHosts,persistHosts,HOUR}=require('./list-updater');
 const mediaScript=fs.readFileSync(path.join(__dirname,'media-player.js'),'utf8');
+const universalScript=fs.readFileSync(path.join(__dirname,'universal-player.js'),'utf8');
 app.enableSandbox();
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy','disable_non_proxied_udp');
 app.commandLine.appendSwitch('disable-quic');
 let extended=new Set(),hostsFile,hostsBusy=false,hostsAttempt=0,hostsTimer,hostsStatus='Lista wbudowana';
-let win, ses, options, file, blocked=0, popupBlocked=0, ytActions=0, sponsorSkipped=0, sponsorCache, dislikeCache, mediaTimer, domains, customDomains, tabs=[],active=0,seq=0,panel='home',wgBusy=false,proxyBusy=false;
+let win, ses, options, file, blocked=0, popupBlocked=0, ytActions=0, sponsorSkipped=0, sponsorCache, dislikeCache, mediaTimer, domains, customDomains, tabs=[],active=0,seq=0,panel='home',wgBusy=false,proxyBusy=false,fullTab=0;
 const builtin=domainSet(fs.readFileSync(path.join(__dirname,'domains.txt'),'utf8'));
-const defaults={adblock:true,extendedOn:true,autoHosts:true,hostsUpdatedAt:0,ytAds:true,popups:true,sponsorBlock:true,selfpromo:false,dislikes:true,hideShorts:false,hideComments:false,proxyMode:'system',proxyEndpoint:'',dnsMode:'system',nextDnsId:'',custom:'',exceptions:[],vpnPath:'',bookmarks:[]};
+const defaults={adblock:true,extendedOn:true,autoHosts:true,hostsUpdatedAt:0,ytAds:true,popups:true,sponsorBlock:true,selfpromo:false,dislikes:true,hideShorts:false,hideComments:false,backgroundPlay:true,proxyMode:'system',proxyEndpoint:'',dnsMode:'system',nextDnsId:'',custom:'',exceptions:[],vpnPath:'',bookmarks:[]};
 const okay=u=>{try {const a=new URL(u);return ['http:','https:'].includes(a.protocol)&&!a.username&&!a.password;}catch{return false;}};
-const state=()=>({options:{adblock:options.adblock,extendedOn:options.extendedOn,autoHosts:options.autoHosts,hostsUpdatedAt:options.hostsUpdatedAt,ytAds:options.ytAds,popups:options.popups,sponsorBlock:options.sponsorBlock,selfpromo:options.selfpromo,dislikes:options.dislikes,hideShorts:options.hideShorts,hideComments:options.hideComments,proxyMode:options.proxyMode,proxyEndpoint:options.proxyEndpoint,dnsMode:options.dnsMode,nextDnsId:options.nextDnsId,exceptions:options.exceptions,bookmarks:options.bookmarks,vpnPath:options.vpnPath?path.basename(options.vpnPath):''},hostsBusy,hostsStatus,extendedCount:extended.size,blocked,popupBlocked,ytActions,sponsorSkipped,domainCount:domains.size,panel,active,tabs:tabs.map(t=>({id:t.id,title:t.title,url:t.url,loading:t.loading,canBack:t.view?.webContents.navigationHistory.canGoBack()||false,canForward:t.view?.webContents.navigationHistory.canGoForward()||false,blocked:t.blocked})),proxyBusy});
+const state=()=>({options:{adblock:options.adblock,extendedOn:options.extendedOn,autoHosts:options.autoHosts,hostsUpdatedAt:options.hostsUpdatedAt,ytAds:options.ytAds,popups:options.popups,sponsorBlock:options.sponsorBlock,selfpromo:options.selfpromo,dislikes:options.dislikes,hideShorts:options.hideShorts,hideComments:options.hideComments,backgroundPlay:options.backgroundPlay,proxyMode:options.proxyMode,proxyEndpoint:options.proxyEndpoint,dnsMode:options.dnsMode,nextDnsId:options.nextDnsId,exceptions:options.exceptions,bookmarks:options.bookmarks,vpnPath:options.vpnPath?path.basename(options.vpnPath):''},hostsBusy,hostsStatus,extendedCount:extended.size,blocked,popupBlocked,ytActions,sponsorSkipped,domainCount:domains.size,panel,active,tabs:tabs.map(t=>({id:t.id,title:t.title,url:t.url,loading:t.loading,audible:t.view?.webContents.isCurrentlyAudible()||false,canBack:t.view?.webContents.navigationHistory.canGoBack()||false,canForward:t.view?.webContents.navigationHistory.canGoForward()||false,blocked:t.blocked})),proxyBusy});
 function push(){if(win&&!win.isDestroyed())win.webContents.send('state',state());}
 function save(){try{fs.writeFileSync(file,JSON.stringify(options,null,2),{mode:0o600});}catch(e){dialog.showErrorBox('Nie zapisano ustawień',e.message);}}
 function rebuild(){customDomains=domainSet(options.custom);domains=new Set([...builtin,...(options.extendedOn?extended:[]),...customDomains]);}
@@ -32,12 +33,18 @@ async function updateHosts(manual=false){
  }catch(e){hostsStatus='Aktualizacja nieudana — zachowano poprzednią listę';}
  finally{hostsBusy=false;push();}
 }
-function layout(){if(!win)return;const [w,h]=win.getContentSize();for(const t of tabs){if(!t.view||t.view.webContents.isDestroyed())continue;t.view.setBounds({x:0,y:112,width:w,height:Math.max(0,h-140)});t.view.setVisible(panel==='web'&&t.id===active);}}
+function layout(){if(!win)return;const [w,h]=win.getContentSize();for(const t of tabs){if(!t.view||t.view.webContents.isDestroyed())continue;const full=fullTab===t.id,visible=fullTab?full:(panel==='web'&&t.id===active);t.view.setBounds(full?{x:0,y:0,width:w,height:h}:{x:0,y:112,width:w,height:Math.max(0,h-140)});t.view.setVisible(visible);if(t.visible&&!visible&&!options.backgroundPlay)pauseTab(t);t.visible=visible;}}
+function pauseTab(t){const wc=t?.view?.webContents;if(wc&&!wc.isDestroyed()&&okay(wc.getURL()))wc.executeJavaScriptInIsolatedWorld(1002,[{code:universalScript+'\n;globalThis.__nsPlayer?.command("pause")'}]).catch(()=>{});}
+function setBackground(enabled){options.backgroundPlay=enabled;for(const t of tabs){const wc=t.view?.webContents;if(!wc||wc.isDestroyed())continue;wc.backgroundThrottling=!enabled;if(!enabled&&(!t.visible||win.isMinimized()))pauseTab(t);}save();}
+function leaveMediaFullscreen(){if(!fullTab)return;const t=tabs.find(x=>x.id===fullTab);fullTab=0;const wc=t?.view?.webContents;if(wc&&!wc.isDestroyed())wc.executeJavaScriptInIsolatedWorld(1002,[{code:'document.fullscreenElement && document.exitFullscreen()'}]).catch(()=>{});if(win?.isFullScreen())win.setFullScreen(false);layout();}
 function current(){return tabs.find(t=>t.id===active);}
-function makeTab(url){const t={id:++seq,title:'Nowa karta',url:'',view:null,loading:false,blocked:0};tabs.push(t);active=t.id;panel='home';if(url)load(t,url);layout();push();return t;}
+function makeTab(url){leaveMediaFullscreen();const t={id:++seq,title:'Nowa karta',url:'',view:null,loading:false,blocked:0};tabs.push(t);active=t.id;panel='home';if(url)load(t,url);layout();push();return t;}
 function createView(t){
- const view=new WebContentsView({webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,safeDialogs:true,spellcheck:true}});
+ const view=new WebContentsView({webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,safeDialogs:true,spellcheck:true,backgroundThrottling:!options.backgroundPlay}});
  t.view=view;win.contentView.addChildView(view);const wc=view.webContents;
+ wc.on('enter-html-full-screen',()=>{if(t.id!==active||panel!=='web'){wc.executeJavaScriptInIsolatedWorld(1002,[{code:'document.fullscreenElement && document.exitFullscreen()'}]).catch(()=>{});return;}fullTab=t.id;if(!win.isFullScreen())win.setFullScreen(true);layout();});
+ wc.on('leave-html-full-screen',()=>{if(fullTab===t.id){fullTab=0;if(win.isFullScreen())win.setFullScreen(false);layout();}});
+ wc.on('audio-state-changed',()=>push());
  wc.setWindowOpenHandler(({url})=>{if(options.popups){popupBlocked++;push();return {action:'deny'}}if(okay(url))setImmediate(()=>makeTab(url));return {action:'deny'}});
  wc.on('will-navigate',(e,url)=>{if(!okay(url))e.preventDefault();});
  wc.on('will-redirect',(e,url)=>{if(!okay(url))e.preventDefault();});
@@ -47,7 +54,7 @@ function createView(t){
  wc.on('did-fail-load',(_,code,desc,url,main)=>{if(main&&code!==-3){t.loading=false;win.webContents.send('toast','Nie załadowano strony: '+desc);push();}});
  wc.on('render-process-gone',()=>{win.webContents.send('toast','Proces karty został zamknięty. Otwórz nową kartę.');});
  wc.on('context-menu',(_,p)=>Menu.buildFromTemplate([{label:'Wstecz',enabled:wc.navigationHistory.canGoBack(),click:()=>wc.navigationHistory.goBack()},{label:'Odśwież',click:()=>wc.reload()},{label:'Kopiuj',role:'copy'},{label:'Wklej',role:'paste'},...(okay(p.linkURL)?[{label:'Otwórz link w nowej karcie',click:()=>makeTab(p.linkURL)}]:[])]).popup({window:win}));
- wc.on('before-input-event',(e,input)=>{if(input.type==='keyDown'&&input.control){if(input.key.toLowerCase()==='l'){e.preventDefault();win.webContents.send('focus-url');win.webContents.focus();}if(input.key.toLowerCase()==='t'){e.preventDefault();makeTab();win.webContents.focus();}if(input.key.toLowerCase()==='w'){e.preventDefault();closeTab(t.id);}}});
+ wc.on('before-input-event',(e,input)=>{if(input.type==='keyDown'&&input.key==='Escape'&&fullTab===t.id){e.preventDefault();leaveMediaFullscreen();return;}if(input.type==='keyDown'&&input.control){if(input.key.toLowerCase()==='l'){e.preventDefault();leaveMediaFullscreen();win.webContents.send('focus-url');win.webContents.focus();}if(input.key.toLowerCase()==='t'){e.preventDefault();makeTab();win.webContents.focus();}if(input.key.toLowerCase()==='w'){e.preventDefault();closeTab(t.id);}}});
  layout();return wc;
 }
 function mediaConfig(url){let exempt=false;try{exempt=matches(new URL(url).hostname,new Set(options.exceptions));}catch{}return {ads:!!options.adblock&&!!options.ytAds&&!exempt,sponsors:!!options.sponsorBlock&&!exempt,selfpromo:!!options.selfpromo,dislikes:!!options.dislikes&&!exempt,hideShorts:!!options.hideShorts&&!exempt,hideComments:!!options.hideComments&&!exempt};}
@@ -88,8 +95,8 @@ async function syncMedia(t){
   }).catch(()=>{});
  }catch{}finally{t.mediaBusy=false;}
 }
-function load(t,input){if(proxyBusy)return;const url=toUrl(input);if(!url||!okay(url)){win.webContents.send('toast','Dozwolone są wyłącznie adresy HTTP/HTTPS.');return;}const wc=t.view?.webContents||createView(t);t.url=url;t.title=new URL(url).hostname;t.blocked=0;panel='web';layout();push();wc.loadURL(url).catch(()=>{});}
-function closeTab(id){const ix=tabs.findIndex(t=>t.id===id);if(ix<0)return;const t=tabs[ix];if(t.view){win.contentView.removeChildView(t.view);t.view.webContents.close();}tabs.splice(ix,1);if(!tabs.length){makeTab();return;}if(active===id){active=tabs[Math.max(0,ix-1)].id;panel=current().view?'web':'home';}layout();push();}
+function load(t,input){if(proxyBusy)return;leaveMediaFullscreen();const url=toUrl(input);if(!url||!okay(url)){win.webContents.send('toast','Dozwolone są wyłącznie adresy HTTP/HTTPS.');return;}const wc=t.view?.webContents||createView(t);t.url=url;t.title=new URL(url).hostname;t.blocked=0;panel='web';layout();push();wc.loadURL(url).catch(()=>{});}
+function closeTab(id){if(fullTab===id){fullTab=0;if(win.isFullScreen())win.setFullScreen(false);}const ix=tabs.findIndex(t=>t.id===id);if(ix<0)return;const t=tabs[ix];if(t.view){win.contentView.removeChildView(t.view);t.view.webContents.close();}tabs.splice(ix,1);if(!tabs.length){makeTab();return;}if(active===id){active=tabs[Math.max(0,ix-1)].id;panel=current().view?'web':'home';}layout();push();}
 function wireguard(){return path.join(process.env.ProgramFiles||'C:\\Program Files','WireGuard','wireguard.exe');}
 function vpnName(){return options.vpnPath?path.basename(options.vpnPath,'.conf'):'';}
 async function vpnStatus(){if(process.platform!=='win32')return {installed:false,running:false,message:'VPN Windows dostępny w systemie Windows.'};if(!fs.existsSync(wireguard()))return {installed:false,running:false,message:'Zainstaluj oficjalny WireGuard.'};if(!vpnName())return {installed:true,running:false,message:'Importuj konfigurację .conf.'};try{const {stdout}=await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$s=Get-Service -Name ('WireGuardTunnel$'+$env:NS_NAME) -ErrorAction SilentlyContinue; if($s){[int]$s.Status}else{0}"],{env:{...process.env,NS_NAME:vpnName()},windowsHide:true,timeout:10000});const up=stdout.trim()==='4';return {installed:true,running:up,message:up?'Usługa tunelu działa (handshake niezweryfikowany).':'Tunel nieaktywny.'};}catch{return {installed:true,running:null,message:'Nie udało się odczytać stanu usługi.'};}}
@@ -105,25 +112,27 @@ async function applyProxy(mode,endpoint){const cfg=proxyConfig(mode,endpoint);pr
 app.whenReady().then(async()=>{
  file=path.join(app.getPath('userData'),'settings.json');hostsFile=path.join(app.getPath('userData'),'hosts-auto.txt');try{options={...defaults,...JSON.parse(fs.readFileSync(file,'utf8'))};}catch{options={...defaults}};loadExtended();rebuild();
  try{configureDns(options.dnsMode,options.nextDnsId)}catch{options.dnsMode='system';configureDns('system');}ses=session.fromPartition('persist:nordshield');sponsorCache=new SponsorCache((u,o)=>ses.fetch(u,o));dislikeCache=new DislikeCache((u,o)=>ses.fetch(u,o));ses.setPermissionRequestHandler((wc,p,cb)=>cb(false));ses.setPermissionCheckHandler(()=>false);
- ses.on('will-download',(e,item)=>{e.preventDefault();win?.webContents.send('toast','Pobieranie plików wyłączone w wersji 1.2.');});
+ ses.on('will-download',(e,item)=>{e.preventDefault();win?.webContents.send('toast','Pobieranie plików wyłączone w wersji 1.3.');});
  ses.webRequest.onBeforeRequest({urls:['*://*/*']},(d,cb)=>{let cancel=false;try{const u=new URL(d.url),tab=tabs.find(t=>t.view?.webContents.id===d.webContentsId);const top=tab?.url?new URL(tab.url).hostname:'';if(options.adblock&&d.resourceType!=='mainFrame'&&!matches(top,new Set(options.exceptions))&&(matches(u.hostname,domains)||(options.ytAds&&isYoutubeAd(d.url)))){cancel=true;blocked++;if(tab)tab.blocked++;if(blocked%5===1)push();}}catch{}cb({cancel});});
  try{await ses.setProxy(proxyConfig(options.proxyMode,options.proxyEndpoint));}catch{proxyBusy=true;}
  win=new BrowserWindow({width:1320,height:840,minWidth:770,minHeight:520,backgroundColor:'#101720',title:'NordShield Browser',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}});
  win.setMenuBarVisibility(false);win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
- win.on('resize',layout);win.on('closed',()=>{clearInterval(mediaTimer);clearInterval(hostsTimer);for(const t of tabs)t.view?.webContents.close();win=null;});
+ win.on('resize',layout);win.on('leave-full-screen',()=>{fullTab=0;layout();});win.on('minimize',()=>{if(!options.backgroundPlay)for(const t of tabs)pauseTab(t);});win.on('closed',()=>{clearInterval(mediaTimer);clearInterval(hostsTimer);for(const t of tabs)t.view?.webContents.close();win=null;});
  ipcMain.handle('action',async(e,k,v)=>{
   if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Niedozwolony nadawca');
   const t=current(),wc=t?.view?.webContents;
   switch(k){
    case 'get':return state();
+   case 'player':if(!wc||!okay(wc.getURL()))throw Error('Otwórz film lub muzykę.');{panel='web';layout();const result=await wc.executeJavaScriptInIsolatedWorld(1002,[{code:universalScript+'\n;globalThis.__nsPlayer?.open()'}]);if(result==='missing'||!result)win.webContents.send('toast','Nie znaleziono odtwarzacza HTML5 w głównej stronie. Użyj natywnych przycisków filmu lub otwórz go bezpośrednio.');}break;
+   case 'background':setBackground(v===true);break;
    case 'new':makeTab();break;
    case 'close':closeTab(Number(v));break;
-   case 'switch':if(tabs.some(x=>x.id===v)){active=v;panel=current().view?'web':'home';}break;
+   case 'switch':if(tabs.some(x=>x.id===v)){leaveMediaFullscreen();active=v;panel=current().view?'web':'home';}break;
    case 'navigate':load(t,String(v));break;
    case 'back':if(wc?.navigationHistory.canGoBack())wc.navigationHistory.goBack();break;
    case 'forward':if(wc?.navigationHistory.canGoForward())wc.navigationHistory.goForward();break;
    case 'reload':if(wc){if(wc.isLoading())wc.stop();else wc.reload();}break;
-   case 'home':panel='home';break;case 'settings':panel=panel==='settings'?(t?.view?'web':'home'):'settings';break;
+   case 'home':leaveMediaFullscreen();panel='home';break;case 'settings':leaveMediaFullscreen();panel=panel==='settings'?(t?.view?'web':'home'):'settings';break;
    case 'web':panel=t?.view?'web':'home';break;
    case 'block':options.adblock=!!v;save();wc?.reload();break;
    case 'extended':options.extendedOn=!!v;rebuild();save();updateHosts(false).catch(()=>{});wc?.reload();break;
