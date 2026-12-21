@@ -1,6 +1,12 @@
-# NordShield Browser 1.3.1 — Windows i Android
+# NordShield Browser 1.3.2 — Windows i Android
 
 Polskojęzyczny prototyp przeglądarki internetowej z filtrem domen reklamowych i trackerów, wsparciem własnego proxy, szyfrowanego DNS oraz WireGuard. Nie jest usługą VPN, pośrednikiem proxy ani produktem anonimowości. Nie wysyła własnej telemetrii. Domyślne opcje aktualizacji listy i SponsorBlock łączą się z odpowiednimi wbudowanymi usługami HTTPS; można je wyłączyć. Strony, dostawca DNS, proxy oraz VPN mogą rejestrować ruch zgodnie z ich zasadami.
+
+## Poprawki 1.3.2 — zgodność osadzonych odtwarzaczy
+- Domyślnie aktywny profil zgodności wyłącznie na HTTPS dla ekino.ws, vider.info i ich subdomen. Rozszerzona lista hosts nie blokuje tam żądań HTTPS, jeśli domena nie jest na podstawowej ani własnej liście. Na pozostałych stronach wszystkie dotychczasowe filtry działają normalnie.
+- Android zezwala na zewnętrzne cookies w wybranym profilu; na innych stronach są nadal wyłączone. Zgodność można wyłączyć w ustawieniach ochrony. Na tych stronach mogą pojawić się dodatkowe reklamy i trackery; lista rozszerzona obejmuje też szkodliwe domeny. Nie jest to ocena bezpieczeństwa witryny.
+- Blokada automatycznych nowych okien nadal działa. W ustawieniach można sprawdzić domenę ostatniego zablokowanego linku HTTPS z wybranej witryny i ręcznie potwierdzić jego otwarcie (Android: tylko bezpośrednio kliknięty link). Nie obchodzimy ograniczeń serwisu, logowania, DRM, TLS ani DNS. DNS może niezależnie blokować host odtwarzacza.
+- Nie sprawdzono odtwarzania na żywo na fizycznych urządzeniach. Android versionCode 6.
 
 ## Poprawki 1.3.1
 - **Windows:** dotychczasowe ogólne odrzucanie uprawnień obejmowało również `fullscreen`. Zezwolenie dotyczy teraz wyłącznie standardowego żądania pełnego ekranu z aktywnej karty HTTP(S); nadal odrzucamy samoczynny pełny ekran, kamerę, mikrofon, przechwytywanie ekranu oraz pozostałe uprawnienia. Nowy przycisk **⛶** i skrót **F11** przełączają natywny pełny ekran okna, rozszerzają WebContentsView do całego obszaru klienta i próbują uruchomić natywny pełny ekran wideo. Jeśli API strony odmówi, zastosowane jest powiększenie CSS w pełnoekranowym oknie. Esc lub F11 przywraca zwykły widok. W układach z niestandardowym osadzonym odtwarzaczem przycisk może powiększyć samą stronę, nie film.
@@ -67,7 +73,7 @@ Jeśli aktualizujesz wariant ze wstępnie zapisanym profilem NextDNS, wpisz raz 
 ## Testy i ograniczenia
 - Testy jednostkowe logiki domen, aktualizacji list, URL, konfiguracji proxy i symulacji odtwarzacza/SponsorBlock Windows (30 testów): `cd windows && npm test`.
 - Blokada domen nie jest pełnym silnikiem filtrów EasyList/uBlock. Filtry YouTube ukrywają wybrane elementy reklamowe oraz próbują pomijać lub przyspieszać oznaczone reklamy. Nie gwarantują blokowania wszystkich reklam YouTube/streamów. Android WebView nie przekazuje wszystkich żądań (np. części przekierowań, service workerów); blokada nie jest systemowa. Licznik dotyczy tylko żądań zablokowanych lokalnie, nie DNS.
-- W wersji 1.3.1 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
+- W wersji 1.3.2 brak obsługi pobrań, uprawnień witryn (kamera/mikrofon/lokalizacja), logowania do proxy, automatycznej aktualizacji silnika, pełnego zarządzania historią i bezpiecznego kill switcha. Nie używaj jako jedynej ochrony dla danych wrażliwych.
 - Nie wykonano testów działania na fizycznym Windows/Android, rzeczywistego odtwarzania YouTube ani z własnym serwerem WireGuard. Sprawdzono rzeczywistą odpowiedź API SponsorBlock dla testowego publicznego wideo i pobrano listę StevenBlack, a logikę odtwarzacza przetestowano na symulatorze DOM. APK skompilowano i weryfikowano podpis; pakiet Windows oparty na pobranym Electron v45.8.2 (weryfikacja sumy SHA-256 wydawcy). Przed użyciem na ważnym połączeniu przetestuj proxy, DNS oraz VPN osobno i razem. Sprawdź publiczne IP, DNS, IPv6 i WebRTC; upewnij się, co dzieje się po rozłączeniu tunelu.
 - NextDNS: https://test.nextdns.io/ (na urządzeniu; sprawdza aktualny DNS, a nie bezpieczeństwo całej aplikacji). | AdGuard: https://adguard-dns.io/pl/public-dns.html.
 
